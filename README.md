@@ -95,9 +95,13 @@ dsh plugin --profile web exec dsh-codex-adapter import
 
 The adapter follows the installed `PiAiAdapter` contract, including model errors and attachment resolution. It does not implement the other bundle's fast mode, native compaction, or `/codex` terminal command.
 
-## Acknowledgements
+## Implementation & acknowledgements
 
-Settings design and image-generation integration reference [Yan-Zero/dsh-codex](https://github.com/Yan-Zero/dsh-codex). The local binary-write compatibility implementation is adapted from version 0.2.9 under [Apache-2.0](lib/licenses/dsh-codex-Apache-2.0.txt). The remainder of this package is MIT licensed.
+Authentication is built on [pi-ai](https://github.com/earendil-works/pi/tree/main/packages/ai)'s `openaiCodexProvider`, with authentication flow and settings UI references from [Yan-Zero/dsh-codex](https://github.com/Yan-Zero/dsh-codex). At runtime, pi-ai provides model communication, OAuth sign-in, and credential refresh; DSH's `PiAiAdapter` connects the provider to the harness.
+
+**Image generation/editing and ChatGPT's built-in web-search integration are implemented by this project.** The adapter directly calls the ChatGPT Codex backend's image and search endpoints, reuses the credentials managed by pi-ai, and integrates the results with DSH's tools, attachments, and search service. The provider's image-input capability lets conversation models receive images; image generation uses this adapter's separate `imagegen` client.
+
+The local binary-write compatibility code used to save generated images is adapted from dsh-codex 0.2.9 and retains its [Apache-2.0 license](lib/licenses/dsh-codex-Apache-2.0.txt). The remainder of this package is MIT licensed.
 
 ## Automated releases
 

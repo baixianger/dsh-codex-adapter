@@ -95,9 +95,13 @@ dsh plugin --profile web exec dsh-codex-adapter import
 
 适配器遵循当前 `PiAiAdapter` 接口，补齐模型错误映射和图片附件解析；不包含其他 bundle 的 fast mode、原生压缩或 `/codex` 终端命令。
 
-## 致谢
+## 实现与致谢
 
-设置设计和图片功能参考 [Yan-Zero/dsh-codex](https://github.com/Yan-Zero/dsh-codex)。本地二进制写入兼容实现改编自 0.2.9，保留 [Apache-2.0 许可证](lib/licenses/dsh-codex-Apache-2.0.txt)；本包其余部分采用 MIT 许可证。
+认证基于 [pi-ai](https://github.com/earendil-works/pi/tree/main/packages/ai) 的 `openaiCodexProvider`，认证流程与设置 UI 参考 [Yan-Zero/dsh-codex](https://github.com/Yan-Zero/dsh-codex)。运行时由 pi-ai 提供模型通信、OAuth 登录和凭证刷新，DSH 的 `PiAiAdapter` 负责将 provider 接入宿主。
+
+**图像生成／编辑与 ChatGPT 内置网页搜索的功能接入由本项目实现。** 适配器直接调用 ChatGPT Codex 后端的图片和搜索接口，复用 pi-ai 管理的认证凭证，并将结果接入 DSH 的工具、附件和搜索服务。Provider 的图片输入能力用于让对话模型接收图片；图像生成使用本适配器单独实现的 `imagegen` 客户端。
+
+用于保存生成图片的本地二进制写入兼容代码改编自 dsh-codex 0.2.9，保留其 [Apache-2.0 许可证](lib/licenses/dsh-codex-Apache-2.0.txt)。本包其余部分采用 MIT 许可证。
 
 ## 自动发布
 
