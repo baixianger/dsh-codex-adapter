@@ -6,7 +6,7 @@
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
   "bin": {
-    "dsh-codex-adapter": "./lib/cli.js"
+    "dsh-codex-adapter": "lib/cli.js"
   },
   "exports": {
     ".": {
