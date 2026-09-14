@@ -99,6 +99,12 @@ dsh plugin --profile web exec dsh-codex-adapter import
 
 设置设计和图片功能参考 [Yan-Zero/dsh-codex](https://github.com/Yan-Zero/dsh-codex)。本地二进制写入兼容实现改编自 0.2.9，保留 [Apache-2.0 许可证](lib/licenses/dsh-codex-Apache-2.0.txt)；本包其余部分采用 MIT 许可证。
 
+## 自动发布
+
+版本标签通过 [GitHub Actions](.github/workflows/release.yml) 和 npm Trusted Publishing 发布。推送与 `package.json` 版本一致的 `v<版本号>` 标签后，流程会执行干净安装、完整检查并发布到 `latest`。标签不匹配会停止，已经存在的不可变版本会跳过；发布使用 GitHub OIDC，不保存长期 npm 发布 token。
+
+首个 npm 版本需要交互式创建，后续版本使用绑定到 `baixianger/dsh-codex-adapter` 仓库和 `release.yml` 的信任关系。
+
 ## 开发与反馈
 
 ```bash

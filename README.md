@@ -99,6 +99,12 @@ The adapter follows the installed `PiAiAdapter` contract, including model errors
 
 Settings design and image-generation integration reference [Yan-Zero/dsh-codex](https://github.com/Yan-Zero/dsh-codex). The local binary-write compatibility implementation is adapted from version 0.2.9 under [Apache-2.0](lib/licenses/dsh-codex-Apache-2.0.txt). The remainder of this package is MIT licensed.
 
+## Automated releases
+
+Tagged releases use [GitHub Actions](.github/workflows/release.yml) and npm Trusted Publishing. Push `v<package.json version>` to run a clean install, the full checks, and publication to `latest`. The workflow rejects mismatched tags, leaves existing immutable versions intact, and uses GitHub OIDC instead of a stored npm publish token.
+
+The first npm version is bootstrapped interactively; subsequent versions use the package's trust binding to `baixianger/dsh-codex-adapter` and `release.yml`.
+
 ## Development & feedback
 
 ```bash
