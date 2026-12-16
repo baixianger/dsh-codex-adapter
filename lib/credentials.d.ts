@@ -1,5 +1,6 @@
 /** The harness credential seam for this route. */
 import type { CodexOAuthCredential } from "./index.js";
+export declare function recordKeyFor(providerId: string): import("@deepseek-ai/dsh-credentials").CredentialKey;
 
 /** One stored record: an api-key record or an opaque grant payload. */
 export type CodexCredentialRecord =

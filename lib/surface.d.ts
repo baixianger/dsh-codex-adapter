@@ -34,6 +34,8 @@ export declare function createLoginController(options: {
   cancel?(): void;
 }): CodexLoginController;
 
+type SwitchingMode = "priority" | "sticky" | "manual";
+
 /** Build the `/dsh-codex-adapter` channel handler. */
 export declare function createSurfaceHandler(options: {
   auth: {
@@ -42,16 +44,28 @@ export declare function createSurfaceHandler(options: {
     logout(): Promise<void>;
   };
   controller: CodexLoginController;
+  watcher?: {
+    snapshot(): Promise<{ available: boolean; sessionId?: string; state: "off" | "watching" | "waiting" | "paused"; resetAt?: number }>;
+    sessions?(signal?: AbortSignal): Promise<ReadonlyArray<{ id: string; title: string | null; model: string; running: boolean }>>;
+    bind(sessionId: string): Promise<unknown>;
+    unbind(sessionId: string): Promise<unknown>;
+  };
+  pool?: {
+    snapshot(): Promise<{
+      mode: SwitchingMode;
+      accounts: ReadonlyArray<{ id: string; label: string; active: boolean; primary: boolean; resetAt?: number; unavailable?: boolean }>;
+    }>;
+    prefer(id: string): Promise<unknown>;
+    remove(id: string): Promise<unknown>;
+    setMode(mode: SwitchingMode): Promise<unknown>;
+  };
   usage?: { snapshot(options?: { force?: boolean }): Promise<unknown>; invalidate(): void };
   features?: { read(): unknown; update(input: any): Promise<unknown> };
 }): (endpoint: string, payload: unknown) => Promise<{ ok: true; value: unknown } | { ok: false; error: { code: string; message: string; details: object } }>;
 
 /** Publish the plugin-owned settings section. */
 export declare function installSettingsSection(ctx: Context, options: {
-  namespace: string;
-  schema: unknown;
-  entry: unknown;
-  onResolved(value: any): void;
+  onResolved(): void;
 }): void;
 
 /** Register this route's sign-in with the harness authorization seam. */
@@ -72,7 +86,7 @@ export declare function translateNotice(event: any): { message: string; url?: st
 export declare function translatePrompt(prompt: any): { kind: string; message: string; placeholder?: string; options?: ReadonlyArray<{ id: string; label: string }> };
 
 /** Read and update the plugin's narrow capability settings through the host. */
-export declare function createFeatureSettings(getSettings: () => any, fallback: () => any): {
+export declare function createFeatureSettings(getSettings: () => any, fallback: () => any, entryId?: string): {
   read(): { writable: boolean; revision?: number; imagegen: { enabled: boolean; model?: string }; search: { enabled: boolean; mode: string } };
   update(input: { field: "imagegen.enabled" | "search.enabled" | "search.mode"; value: boolean | string; revision: number }): Promise<unknown>;
 };

@@ -3,6 +3,7 @@ import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { createToolResultMessage } from "@deepseek-ai/dsh-llm";
 import {
   CodexCredentialStore,
   apply,
@@ -42,6 +43,19 @@ test("the profile carries every member the installed adapter reads", () => {
   assert.ok(profile.piProvider !== undefined);
 });
 
+test("the provider retry policy uses the resolved DSH shape instead of leaving retryableCodes undefined", () => {
+  const { adapter } = createCodexAdapter({ store: stubStore(), env: {} });
+  const policy = adapter.providerRetryPolicy(OPENAI_CODEX_PROVIDER);
+  assert.equal(policy.mode, "normal");
+  assert.equal(policy.maxRetries, 2);
+  assert.equal(policy.initialDelayMs, 500);
+  assert.equal(policy.maxDelayMs, 10_000);
+  assert.equal(policy.jitterRatio, 0);
+  assert.ok(Array.isArray(policy.retryableCodes));
+  assert.ok(policy.retryableCodes.includes("RATE_LIMIT"));
+  assert.ok(!policy.retryableCodes.includes("PI_AI_ERROR"), "provider-specific quota errors must not become generic retries");
+});
+
 test("the registered adapter lists models and resolves a call", async () => {
   const { adapter } = createCodexAdapter({ store: stubStore(), env: {} });
   const models = await adapter.listModels(OPENAI_CODEX_PROVIDER);
@@ -58,6 +72,7 @@ test("apply registers exactly one adapter on the codex route", () => {
   const ctx = {
     llm: { registerAdapter(routes, adapter) { registered.push({ routes, adapter }); } },
     logger: { debug() {} },
+    on() {},
     get: () => undefined,
     effect: (registration) => registration(),
     inject(_deps, callback) {
@@ -65,7 +80,7 @@ test("apply registers exactly one adapter on the codex route", () => {
         // Framework methods live on every ctx; services come from the inject list.
         effect: (registration) => registration(),
         credentials: undefined,
-        settings: { installSection() {} },
+        settings: { configure() { return () => {}; } },
         authorization: { registerFlow() {} },
         // The settings card's transport is a Fetch route under `/api`.
         connection: { fetch: { register: (route) => (settingsRoutes.push(route), () => undefined) } },
@@ -191,11 +206,44 @@ test('image-bearing tool history reaches the durable attachment service before t
   await assert.rejects(async () => {
     for await (const _ of adapter.stream({
       provider: OPENAI_CODEX_PROVIDER, model: 'gpt-5.6-sol',
-      messages: [{ role: 'user', content: [{ type: 'tool-result', toolCallId: 'image-call', content: [{ type: 'image', attachment: ref }] }] }]
+      messages: [createToolResultMessage({ callId: 'image-call', content: [{ type: 'image', attachment: ref }] })]
     })) { /* No network should be reached. */ }
   }, error => error === reached);
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0].image, ref);
-  assert.equal(calls[0].policy.maxPixels, 2_560_000);
+  const { width, height, maxBytes, maxImageBytes, imageTargetBytes } = calls[0].policy;
+  assert.equal(width, ref.width);
+  assert.equal(height, ref.height);
+  if (maxBytes !== undefined) assert.equal(maxBytes, 1048576);
+  else {
+    assert.equal(maxImageBytes, 786432);
+    assert.equal(imageTargetBytes, 786432);
+  }
   assert.ok(calls[0].signal instanceof AbortSignal);
+});
+
+test("the loader updates live search and image settings on the registered instances", async () => {
+  let enabled = false;
+  let update, search, tool;
+  const services = {
+    settings: { configure: () => () => {} },
+    web: { registerSearchProvider(provider) { search = provider; } },
+    tools: { register(definition) { tool = definition; } },
+    attachments: {}, fs: {}
+  };
+  const ctx = {
+    llm: { registerAdapter() {} },
+    effect: fn => fn(),
+    get: name => services[name],
+    on(event, handler) { if (event === "loader/volatile-update") update = handler; },
+    inject(names, fn) { if (names.every(name => services[name])) fn({ ...services, effect: this.effect }); }
+  };
+  const ref = { get: () => ({ enabled }) };
+  apply(ctx, { search: ref, imagegen: ref });
+  assert.equal(search.available(), false);
+  await assert.rejects(tool.execute({ prompt: "test" }, {}), /disabled/);
+  enabled = true;
+  update();
+  assert.equal(search.available(), true);
+  await assert.rejects(tool.execute({ prompt: "test", num_last_images_to_include: 1 }, {}), /outside an agent session/);
 });

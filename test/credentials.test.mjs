@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { recordKeyFor } from "@deepseek-ai/dsh-llm-pi-ai";
+import { credentialKey } from "@deepseek-ai/dsh-credentials";
+const recordKeyFor = (provider) => credentialKey("llm-pi-ai", provider);
 import { createSeamStore, credentialStoreFrom, toPiCredential, toRecord } from "../lib/credentials.js";
 
 const oauth = { type: "oauth", access: "a", refresh: "r", expires: 5_000, email: "person@example.com" };

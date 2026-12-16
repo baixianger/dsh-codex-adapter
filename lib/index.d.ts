@@ -93,7 +93,7 @@ export interface BuiltCodexAdapter {
 
 /**
  * Build the adapter and the profile it serves, complete against
- * `@deepseek-ai/dsh-llm-pi-ai` 0.1.5.
+ * `@deepseek-ai/dsh-llm-pi-ai` 0.2.2 and 0.3.0-rc.1.
  * @param options - store, ambient environment, and display/capability overrides.
  * @returns the registered adapter, its profile, and the pi-ai pieces behind it.
  */

@@ -26,6 +26,83 @@ async function tempAuth() {
   return store;
 }
 
+test("session watcher projects only safe metadata and serializes explicit single-session changes", async () => {
+  const options = { auth: { status: async () => ({ authenticated: false }) }, controller: createLoginController({ begin: async () => {} }) };
+  const request = { args: { sessionId: "s-1" } };
+  assert.equal((await createSurfaceHandler(options)("watcher.bind", request)).error.code, "unavailable");
+  const calls = [];
+  const lock = Promise.withResolvers();
+  const watcher = {
+    snapshot: async () => ({ state: "waiting", available: true, sessionId: "s-1", resetAt: 12345, credential }),
+    sessions: async (signal) => {
+      assert.ok(signal instanceof AbortSignal);
+      return [
+        { id: "s-1", title: "Codex task", model: "gpt-5", running: true, credential, cwd: "/private/path" },
+        { id: "s-2", title: null, model: "gpt-5", running: false, unexpected: credential.access },
+        { id: "", title: "bad", model: "gpt-5" },
+        { id: "s-3", title: "bad model", model: "" }
+      ];
+    },
+    bind: async id => { calls.push(id); await lock.promise; },
+    unbind: async id => { calls.push(id); }
+  };
+  const handler = createSurfaceHandler({ ...options, watcher });
+  assert.deepEqual((await handler("status", {})).value.watcher, { state: "waiting", available: true, sessionId: "s-1", resetAt: 12345 });
+  assert.deepEqual((await handler("watcher.sessions", {})).value, { items: [
+    { id: "s-1", title: "Codex task", model: "gpt-5", running: true },
+    { id: "s-2", title: null, model: "gpt-5", running: false }
+  ] });
+  watcher.sessions = async () => { throw new Error(credential.access); };
+  const listError = await handler("watcher.sessions", {});
+  assert.equal(listError.error.code, "unavailable");
+  assert.doesNotMatch(JSON.stringify(listError), /must-not-leak/);
+  for (const id of [null, "", "  ", 1, "s-1\ns-2", "a".repeat(513)]) {
+    assert.equal((await handler("watcher.bind", { args: { sessionId: id } })).error.code, "bad-request");
+  }
+  const pending = handler("watcher.bind", request);
+  assert.equal((await handler("watcher.unbind", request)).error.code, "busy");
+  assert.equal((await handler("login.begin", {})).error.code, "busy");
+  lock.resolve();
+  assert.equal((await pending).ok, true);
+  assert.equal((await handler("watcher.unbind", request)).ok, true);
+  assert.deepEqual(calls, ["s-1", "s-1"]);
+  watcher.snapshot = async () => { throw new Error(credential.access); };
+  assert.deepEqual((await handler("status", {})).value.watcher, { state: "off", available: false });
+  for (const code of ["not-codex", "not-idle", "not-found", "already-bound", "unavailable", "secret-error"]) {
+    watcher.bind = async () => { throw Object.assign(new Error(credential.access), { code }); };
+    const result = await handler("watcher.bind", request);
+    assert.equal(result.error.code, code === "secret-error" ? "unavailable" : code);
+    assert.doesNotMatch(JSON.stringify(result), /secret-error|must-not-leak/);
+  }
+});
+
+test("account surface exposes only roster metadata and serializes changes with login", async () => {
+  const calls = [];
+  const controller = createLoginController({ begin: async () => {} });
+  const row = { id: "a", label: "A", active: true, primary: true, resetAt: 123, unavailable: true };
+  const auth = { status: async () => ({ authenticated: true }), logout: async () => calls.push("logout") };
+  const pool = {
+    snapshot: async () => ({ mode: "priority", accounts: [{ ...row, credential }], credential }),
+    prefer: async id => calls.push(`prefer:${id}`), remove: async id => calls.push(`remove:${id}`),
+    setMode: async mode => calls.push(mode)
+  };
+  const handle = createSurfaceHandler({ auth, controller, pool });
+  assert.deepEqual((await handle("status")).value.pool, { mode: "priority", accounts: [row] });
+  assert.equal((await handle("account.mode", { args: { mode: "invalid" } })).error.code, "bad-request");
+  assert.equal((await handle("account.remove", { args: { id: " " } })).error.code, "bad-request");
+  controller.begin("oauth");
+  assert.equal((await handle("account.prefer", { args: { id: "a" } })).error.code, "busy");
+  controller.cancel();
+  const preferring = handle("account.prefer", { args: { id: "a" } });
+  assert.equal((await handle("login.begin")).error.code, "busy");
+  assert.ok((await preferring).ok);
+  assert.ok((await handle("account.remove", { args: { id: "b" } })).ok);
+  for (const mode of ["manual", "sticky", "priority"]) assert.ok((await handle("account.mode", { args: { mode } })).ok);
+  assert.equal((await handle("logout")).value.authenticated, true);
+  assert.deepEqual(calls, ["prefer:a", "remove:b", "manual", "sticky", "priority", "logout"]);
+  assert.equal((await createSurfaceHandler({ auth, controller })("account.mode")).error.code, "unavailable");
+});
+
 test("the login controller parks a prompt until the surface answers it", async () => {
   const seen = [];
   const controller = createLoginController({
@@ -238,13 +315,15 @@ test("a throwing endpoint becomes an error envelope rather than a transport fail
 test("the host surfaces are published through their seams", async () => {
   const calls = { sections: [], flows: [], routes: [], injected: [] };
   const services = {
-    settings: { installSection(owner, ns, schema, entry, hooks) { calls.sections.push({ owner, ns, schema, entry, hooks }); } },
+    settings: { configure(policy, owner) { calls.sections.push({ owner, policy }); return () => {}; } },
     authorization: { registerFlow(flow) { calls.flows.push(flow); } },
     connection: {
       fetch: { register(route) { calls.routes.push(route); return () => {}; } }
     }
   };
   const ctx = {
+    fiber: {},
+    on(event, handler) { calls[event] = handler; },
     get: () => undefined,
     inject(deps, callback) {
       calls.injected.push([...deps]);
@@ -260,16 +339,16 @@ test("the host surfaces are published through their seams", async () => {
     }
   };
 
-  installSettingsSection(ctx, { namespace: SETTINGS_NAMESPACE, schema: {}, entry: { displayName: "OpenAI Codex" }, onResolved: (value) => calls.resolved = value });
+  installSettingsSection(ctx, { onResolved: () => { calls.resolved = true; } });
   registerAuthorizationFlow(ctx, { provider: "openai-codex", label: "OpenAI Codex", methods: [{ id: "oauth", label: "Sign in" }], run: async () => {} });
   registerSettingsChannel(ctx, async (endpoint) => ({ ok: true, value: { endpoint } }));
 
   assert.deepEqual(calls.injected, [["settings"], ["authorization"], ["connection"]], "every seam is declared, never read as an ambient property");
 
   assert.equal(calls.sections.length, 1);
-  assert.equal(calls.sections[0].ns, SETTINGS_NAMESPACE);
-  calls.sections[0].hooks.setSource(() => ({ displayName: "Renamed" }));
-  assert.deepEqual(calls.resolved, { displayName: "Renamed" });
+  assert.deepEqual(calls.sections[0], { owner: ctx.fiber, policy: { auto: false } });
+  calls["loader/volatile-update"]();
+  assert.equal(calls.resolved, true);
 
   assert.equal(calls.flows.length, 1);
   assert.equal(calls.flows[0].label, "OpenAI Codex");
@@ -378,10 +457,10 @@ test("an authorization seam select prompt retains its kind and withdrawal signal
 test("feature controls persist narrow patches with revision checks and reject unknown keys", async () => {
   const { createFeatureSettings } = await import("../lib/surface.js");
   const writes = [];
-  const features = createFeatureSettings(() => ({ writable: true, describe: () => [{ ns: "dsh-codex-adapter", revision: 3, value: { imagegen: { enabled: true, model: "gpt-image-2" }, search: { enabled: true, mode: "cached" }, credentialFile: "private-path" } }], update: async (...args) => writes.push(args) }), () => ({}));
+  const features = createFeatureSettings(() => ({ writable: true, describe: () => [{ ns: "llm-openai-codex-adapter", revision: 3, value: { imagegen: { enabled: true, model: "gpt-image-2" }, search: { enabled: true, mode: "cached" }, credentialFile: "private-path" } }], update: async (...args) => writes.push(args) }), () => ({}));
   assert.doesNotMatch(JSON.stringify(features.read()), /private-path/);
   await features.update({ field: "search.mode", value: "live", revision: 3 });
-  assert.deepEqual(writes, [["dsh-codex-adapter", { search: { mode: "live" } }, 3]]);
+  assert.deepEqual(writes, [["llm-openai-codex-adapter", { search: { mode: "live" } }, 3]]);
   await assert.rejects(() => features.update({ field: "credentialFile", value: "/tmp/x", revision: 3 }), /Unsupported/);
   await assert.rejects(() => features.update({ field: "imagegen.enabled", value: true }), /revision/);
 });

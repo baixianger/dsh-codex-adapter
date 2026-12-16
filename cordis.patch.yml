@@ -1,18 +1,4 @@
-# Composition layer for dsh-codex-adapter.
-#
-# Three things a bundle patch can do here, in the order the loader applies them:
-#
-# 1. Override an existing harness row by id. A patch replaces the row's whole
-#    `config` value, so every key the row needs is restated. The saved
-#    `agent-default-model` setting still wins over this default whenever the
-#    user has picked a model in the UI.
-#
-# 2. Insert this bundle's own row. `config:` below lists the plugin defaults in
-#    full; delete a key to take the schema default instead.
-#
-# 3. Nothing else: which *routes* a pi-ai adapter serves is the user's settings
-#    document (`$DSH_HOME/settings.yaml`, `llm-pi-ai:` section), not composition.
-
+# The web profile can override these defaults by entry id.
 - id: agent-default-model
   config:
     provider: openai-codex
@@ -25,5 +11,5 @@
         displayName: Codex
         streamIdleTimeoutMs: 300000
         requestImagePixelBudget: 2560000
-        requestImageMaxBytes: 1073741824
+        requestImageMaxBytes: 1048576
         # credentialFile: /absolute/path/to/.openai-codex-auth.json

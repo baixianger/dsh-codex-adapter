@@ -136,5 +136,16 @@ test("status uses the generic credential store and extracts display-only account
   const status = await auth.status();
   assert.equal(status.account, "oauth@example.test");
   assert.equal(status.authenticated, true);
+  assert.equal(status.document, undefined, "a credential-record store has no document path to report");
   assert.doesNotMatch(JSON.stringify(status), /private-refresh|signature|account-uuid/);
+});
+
+test("only a file-backed store reports its credential document path", async () => {
+  const credential = { type: "oauth", access: jwt({}), refresh: "refresh", expires: 4_102_444_800_000 };
+  const { store } = await tempStore();
+  await store.modify("openai-codex", async () => credential);
+  const auth = createCodexAuth({ store, models: {} });
+  const status = await auth.status();
+  assert.equal(status.document, store.filename);
+  assert.doesNotMatch(JSON.stringify(status), /refresh/);
 });

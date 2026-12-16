@@ -26,17 +26,19 @@ Use your ChatGPT account in DeepSeek Harness for coding conversations, image gen
 | --- | --- |
 | **Coding conversations** | The `openai-codex` model route, including streamed replies and image context. |
 | **Account & usage** | ChatGPT sign-in, CLI login import, cancellation, sign-out, plan and usage windows when available. |
+| **Accounts and failback** | Save several accounts, choose a primary, use a backup when it is exhausted, and return when it recovers. |
+| **Resume after quota** | Select one Codex session from a dropdown and Steer it to continue when quota returns. |
 | **Image generation** | The `imagegen` tool, inline preview, dimensions, download, and workspace save status. |
 | **Reference images** | Edit using workspace images or recent image attachments. |
 | **Web search** | A Codex search provider with cached, indexed, and live modes. |
-| **Native settings** | A full Codex page and a compact Plugins card, with light/dark themes and English/Chinese labels. |
+| **Native settings** | One Codex view shared by Settings and Plugins, with light/dark themes and English/Chinese labels. |
 
 ## Quick start
 
-Requires a current DSH installation with the 0.1.5 adapter interfaces and Node.js 22.19+ or 24+.
+Requires DSH 0.2.2 RCs or 0.3.0-rc.1 and Node.js 22.19+ or 24+.
 
 ```bash
-dsh plugin --profile web add dsh-codex-adapter@latest
+dsh plugin --profile web add dsh-codex-adapter
 dsh web
 ```
 

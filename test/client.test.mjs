@@ -28,14 +28,13 @@ test("the settings surfaces register into the settings navigation and the Plugin
   }
 
   assert.equal(plugin.inject.includes("slots"), true);
-  assert.equal(plugin.inject.includes("connection"), true);
   assert.equal(plugin.inject.includes("locale"), true);
+  assert.equal(plugin.inject.includes("connection"), false, "the card posts to the host route; it needs no Connection service");
 
   const registrations = [];
   const disposed = [];
   const effects = [];
   plugin.apply({
-    connection: { rpc: { async call() { return { ok: true, value: { authenticated: false, document: "/tmp/auth.json" } }; } } },
     locale: { bind: () => (key) => key, register: () => () => {} },
     effect(callback) {
       const dispose = callback();
@@ -55,16 +54,14 @@ test("the settings surfaces register into the settings navigation and the Plugin
   assert.equal(section.options.id, "openai-codex");
   assert.equal(section.options.order, 37);
   assert.equal(typeof section.options.label(), "string");
-  assert.ok(card, "the Plugins page gets its card");
-  assert.equal(card.options.key, "dsh-codex-adapter", "the card key is the settings namespace the owner dispatches");
-  assert.equal(typeof card.component, "function");
+  assert.equal(card, undefined, "the Plugins page projects settings.section directly");
   assert.ok(toolview, "the conversation view claims the imagegen key");
   assert.equal(toolview.options.key, "imagegen", "the key is the wire tool name the owner dispatches");
   assert.equal(toolview.options.children, undefined, "the shipped gallery slot is owned by read_image; a second declaration throws at load");
   assert.equal(typeof toolview.component, "function");
-  assert.equal(effects.length, 4, "styles, dictionaries, store and surfaces are Fiber-owned");
+  assert.equal(effects.length, 5, "styles, dictionaries, store, visibility and surfaces are Fiber-owned");
   for (const dispose of effects.reverse()) dispose?.();
-  assert.deepEqual(disposed, ["settings.section", "settings.plugin.item", "tool.call.toolview"]);
+  assert.deepEqual(disposed, ["settings.section", "tool.call.toolview"]);
 });
 
 /** A React double that keeps hook state across explicit render passes. */
@@ -223,6 +220,7 @@ test("the imagegen card covers the running and failed states", async () => {
 
   const running = React.render(view.component, { block: { callId: "c1", name: "imagegen", argsRaw: '{"prompt":"x"}', subCalls: [] } });
   assert.match(JSON.stringify(running.tree), /genRunning/, "a call without a result reads as generating");
+  assert.match(JSON.stringify(running.tree), /"role":"progressbar"/, "a running generation shows an indeterminate progress bar");
 
   const failed = React.render(view.component, {
     block: { kind: "tool-result", call: { name: "imagegen", argsRaw: "{}" }, content: [{ type: "text", text: "OpenAI Codex image request failed (HTTP 400)" }], isError: true }
@@ -355,6 +353,7 @@ test("the card polls while a sign-in runs and stops converging only when it sett
     await settle();
     const mounted = React.render(card, {});
     assert.ok(findByLabel(mounted.tree, "signingIn"), "a remounted card sees the host's pending state");
+    assert.match(JSON.stringify(mounted.tree), /"role":"progressbar"/, "a running sign-in shows an indeterminate progress bar");
     assert.ok(findByType(mounted.tree, "span"), "the state row renders");
     assert.ok(!findByLabel(mounted.tree, "signIn"), "the primary action is Cancel while signing in");
     mounted.unmount();
@@ -506,6 +505,139 @@ test("a running sign-in offers to reopen the authorization page", async () => {
   }
 });
 
+test("account roster distinguishes recovering primary from active backup and confirms removal", async (t) => {
+  const React = fakeReact();
+  const plugin = await loadClient(React);
+  const calls = [];
+  const pool = { mode: "priority", accounts: [
+    { id: "a", label: "A", primary: true, active: false, resetAt: Date.now() + 40000 },
+    { id: "b", label: "B", primary: false, active: true }
+  ] };
+  t.mock.method(globalThis, "fetch", async (_, { body }) => {
+    const request = JSON.parse(body);
+    if (request.endpoint !== "status") calls.push(request);
+    return Response.json({ ok: true, value: { authenticated: true, pool } });
+  });
+  let card;
+  plugin.apply({
+    locale: { bind: () => (key, args) => args?.time ? `${key}:${args.time}` : key, register: () => () => {} },
+    effect: (callback) => callback(),
+    slots: { inject: (_name, mount) => (mount(), () => {}), register: (options, component) => { if (options.name === "settings.section") card = component; } }
+  });
+  const pass = React.render(card, {});
+  pass.flush();
+  t.after(() => { pass.unmount(); delete globalThis.window; });
+  await settle();
+  const { tree } = React.render(card, {});
+  assert.match(JSON.stringify(tree), /primary · retryAt:/);
+  assert.ok(findByLabel(tree, "active"));
+  assert.equal(findByType(tree, "select").props.value, "priority");
+  globalThis.window = { confirm: () => false };
+  await findByLabel(tree, "remove").props.onClick();
+  assert.equal(calls.length, 0);
+  globalThis.window.confirm = () => true;
+  await findByLabel(tree, "remove").props.onClick();
+  await findByLabel(tree, "prefer").props.onClick();
+  await findByType(tree, "select").props.onChange({ target: { value: "sticky" } });
+  await findByLabel(tree, "addAccount").props.onClick();
+  assert.deepEqual(calls, [
+    { endpoint: "account.remove", args: { id: "a" } }, { endpoint: "account.prefer", args: { id: "b" } },
+    { endpoint: "account.mode", args: { mode: "sticky" } }, { endpoint: "login.begin", args: { method: "oauth" } }
+  ]);
+});
+
+test("watcher uses the backend-provided Codex session dropdown and binds/unbinds the choice", async t => {
+  const React = fakeReact();
+  const plugin = await loadClient(React);
+  const calls = [];
+  let watcher = { available: true, state: "off" };
+  let bindError = false;
+  const choices = [
+    { id: "codex-a", title: "Fix settings", model: "gpt-6.3-astra", running: false },
+    { id: "codex-b", title: null, model: "gpt-5", running: true }
+  ];
+  t.mock.method(globalThis, "fetch", async (_, { body }) => {
+    const request = JSON.parse(body);
+    if (request.endpoint === "status") return Response.json({ ok: true, value: { authenticated: true, watcher } });
+    calls.push(request);
+    if (request.endpoint === "watcher.sessions") return Response.json({ ok: true, value: { items: choices } });
+    if (request.endpoint === "watcher.bind" && bindError) return Response.json({ ok: false, error: { code: "not-codex", message: "private text" } });
+    if (request.endpoint === "watcher.bind") watcher = { available: true, state: "waiting", sessionId: request.args.sessionId, resetAt: Date.now() + 40000 };
+    if (request.endpoint === "watcher.unbind") watcher = { available: true, state: "off" };
+    return Response.json({ ok: true, value: { updated: true } });
+  });
+  let card;
+  plugin.apply({
+    locale: { bind: () => (key, args) => args?.label ? `${key}:${args.label}` : key, register: () => () => {} },
+    effect: (callback) => callback(),
+    slots: { inject: (_name, mount) => (mount(), () => {}), register: (options, component) => { if (options.name === "settings.section") card = component; } }
+  });
+  const view = () => React.render(card, {}).tree;
+  const pass = React.render(card, {});
+  pass.flush();
+  t.after(() => { pass.unmount(); delete globalThis.window; });
+  await settle();
+  assert.ok(findByLabel(view(), "watchOff"));
+  const choicesRender = React.render(card, {});
+  choicesRender.flush();
+  await settle();
+  const select = findByType(view(), "select");
+  assert.equal(select.props.value, "");
+  const options = select.children.flatMap((child) => Array.isArray(child) ? child : [child]).filter((child) => child?.type === "option");
+  assert.deepEqual(options.map((option) => option.props.value), ["", "codex-a", "codex-b"]);
+  assert.match(JSON.stringify(options), /Fix settings · gpt-6\.3-astra/);
+  assert.match(JSON.stringify(options), /watchRunning/);
+  assert.equal(findByType(view(), "input"), undefined, "there is no session ID text field to fill in by hand");
+  select.props.onChange({ target: { value: "codex-a" } });
+  globalThis.window = { confirm: () => false };
+  await findByLabel(view(), "watchBind").props.onClick();
+  assert.equal(calls.filter((call) => call.endpoint === "watcher.bind").length, 0);
+  let confirmation = "";
+  globalThis.window.confirm = text => { confirmation = text; return true; };
+  await findByLabel(view(), "watchBind").props.onClick();
+  assert.deepEqual(calls.filter((call) => call.endpoint === "watcher.bind"), [{ endpoint: "watcher.bind", args: { sessionId: "codex-a" } }]);
+  assert.match(confirmation, /watchConfirm:Fix settings/);
+  await settle();
+  assert.ok(findByLabel(view(), "waiting"));
+  assert.ok(findByLabel(view(), "retryAt"));
+  assert.equal(findByLabel(view(), "watchBind"), undefined);
+  assert.match(JSON.stringify(view()), /Fix settings/);
+  assert.match(JSON.stringify(view()), /codex-a/);
+  await findByLabel(view(), "watchUnbind").props.onClick();
+  await settle();
+  assert.deepEqual(calls.at(-1), { endpoint: "watcher.unbind", args: { sessionId: "codex-a" } });
+  assert.ok(findByLabel(view(), "watchOff"));
+  bindError = true;
+  findByType(view(), "select").props.onChange({ target: { value: "codex-b" } });
+  globalThis.window.confirm = () => true;
+  await findByLabel(view(), "watchBind").props.onClick();
+  await settle();
+  assert.ok(findByLabel(view(), "watchNotCodex"));
+  assert.doesNotMatch(JSON.stringify(view()), /private text/);
+});
+
+test("the account store refreshes at the primary reset and observes automatic failback", async (t) => {
+  const plugin = await loadClient(fakeReact());
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 10000 });
+  let polls = 0;
+  const store = plugin.createAccountStore(async () => {
+    polls++;
+    const active = Date.now() >= 13000;
+    return { authenticated: true, pool: { accounts: [{ primary: true, active, resetAt: active ? undefined : 13000 }, { active: !active }] } };
+  });
+  t.after(() => store.dispose());
+  store.subscribe(() => {});
+  await store.refresh();
+  t.mock.timers.tick(2999);
+  assert.equal(polls, 1);
+  t.mock.timers.tick(1);
+  assert.equal(polls, 2);
+  await store.refresh();
+  assert.equal(store.getSnapshot().status.pool.accounts[0].active, true);
+  t.mock.timers.tick(15000);
+  assert.equal(polls, 2);
+});
+
 test("shared account state deduplicates polls, cancels on final unmount and ignores stale replies", async (t) => {
   const plugin = await loadClient(fakeReact());
   const requests = [];
@@ -555,4 +687,30 @@ test("account operations are mutually exclusive and a successful refresh preserv
   assert.equal(store.getSnapshot().status.authenticated, true);
   assert.equal(store.getSnapshot().actionError, "CLI login unavailable");
   stop();
+});
+
+test("a rejected transport surfaces the dictionary key, not an English literal", async () => {
+  const React = fakeReact();
+  const plugin = await loadClient(React);
+  const registrations = [];
+  const previousFetch = globalThis.fetch;
+  // The host answered, but not with the JSON route's own success envelope.
+  globalThis.fetch = async () => ({ ok: false, status: 503, json: async () => ({}) });
+  try {
+    plugin.apply({
+      locale: { bind: () => (key) => key, register: () => () => {} },
+      effect: (callback) => callback(),
+      slots: { inject: (_name, mount) => (mount(), () => {}), register: (options, component) => registrations.push({ options, component }) }
+    });
+    const card = registrations.find(({ options }) => options.name === "settings.section").component;
+    const pass = React.render(card, {});
+    pass.flush();
+    await settle();
+    const rendered = JSON.stringify(React.render(card, {}).tree);
+    assert.match(rendered, /requestFailed/, "the failure text comes from the locale dictionary");
+    assert.doesNotMatch(rendered, /Codex settings request failed/, "no English literal leaks into the card");
+  } finally {
+    if (previousFetch === undefined) delete globalThis.fetch;
+    else globalThis.fetch = previousFetch;
+  }
 });

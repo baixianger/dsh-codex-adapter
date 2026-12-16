@@ -2,6 +2,24 @@
 
 [Back to README](../README.md) · [简体中文](configuration.zh.md)
 
+## Accounts and quota recovery
+
+Use **Add account** in Codex settings and check the identity on the authorization page. The existing login becomes the first account. Signing in again updates a matching identity. **Make primary** moves a row to the front, preserving the order of the other accounts. This is instance-wide. Add only accounts authorized to process the same conversation history; switching sends context to the next account.
+
+- Priority (default): use the first available account. When A runs out, use B. At reset, check A in the background and return to it on the next request once confirmed, without interrupting B.
+- Sticky: stay with the fallback until its quota runs out.
+- Manual: use only the primary. Choose this to avoid spending backup quota.
+
+Never replay a partially delivered response or tool call. Image generation and search follow the selected account but do not replay on tool-specific limits.
+
+## Resume when quota resets
+
+Off by default. In Codex settings, choose a session from the dropdown and confirm. It lists only ordinary sessions whose next recorded model is `openai-codex`; other providers, blank sessions and subagents are omitted. Bind only one session at a time; unbind before selecting another. Binding rechecks the actual provider, not the title or model name. Requires DSH 0.3.0-rc.1 session and storage services.
+
+When no eligible account remains, the request ends. Only a bound agent-loop step blocked on quota before output records a pending continuation. Other sessions require manual continuation. The check survives restarts and follows the reported reset time, not a fixed five-hour delay. On confirmed recovery the plugin sends one Steer message only if the original session is idle on the same model and step. Manual stops, new input, changed providers and newer work prevent replay. Unbind to cancel. A durable claim precedes delivery: a crash in this interval leaves the watcher paused rather than risking duplicate work. Review progress, continue manually and rebind if necessary.
+
+Quota classification also recognizes the Codex event text `The usage limit has been reached`, but still confirms it with the usage endpoint so ordinary throttling is not treated as exhaustion. The provider retry policy uses the DSH 0.3 resolved shape, preventing an undefined `retryableCodes` error during failed-step handling.
+
 ## Credentials
 
 The adapter reads and writes the Codex OAuth document at `$DSH_HOME/.openai-codex-auth.json` (`~/.dsh` when `$DSH_HOME` is unset), in the format the Codex CLI login already produced:
@@ -12,7 +30,7 @@ The adapter reads and writes the Codex OAuth document at `$DSH_HOME/.openai-code
 
 An existing login therefore keeps working, refreshes write the same document, and no re-login is needed. The file is written `0600` by atomic rename; a malformed document fails loudly rather than degrading to a partial credential. Set `credentialFile` to an absolute path to point at another document.
 
-Inside a harness the credential lives in one `ctx.credentials` record instead, and that is where a sign-in through the settings card lands. A populated record always wins; while it is still empty the document is read as well, so a CLI login (or one imported from the Codex CLI) works without signing in again — and the first refresh adopts it into the record, leaving exactly one writer afterwards. Signing out clears both planes, because a credential that reads fall back to must not survive a sign-out.
+DSH keeps accounts and routing settings in one `ctx.credentials` record. When empty it falls back to the document and adopts it on the first write. Once populated, manage accounts in Settings. Removing the last account clears the fallback file too. The standalone CLI manages only the file; `logout` removes its primary account. Avoid writing multi-account records with older versions: a refresh can drop additional accounts.
 
 ## Configuration
 
@@ -22,7 +40,7 @@ Inside a harness the credential lives in one `ctx.credentials` record instead, a
 | `displayName` | `Codex` | Name shown by model-selection surfaces. |
 | `streamIdleTimeoutMs` | `300000` | Provider-idle interval before a stream is failed. |
 | `requestImagePixelBudget` | `2560000` | Total-pixel budget for request images. |
-| `requestImageMaxBytes` | `1073741824` | Per-image byte cap for request images. |
+| `requestImageMaxBytes` | `1048576` | Per-image byte cap for request images. |
 | `imagegen.enabled` | `true` | Allow the `imagegen` tool to call the Codex image endpoints. |
 | `imagegen.model` | `gpt-image-2` | Image model requested by `imagegen`. |
 | `search.enabled` | `true` | Offer this route to `ctx.web`; a deployment selects it by naming `openai-codex`. |
@@ -33,13 +51,7 @@ Inside a harness the credential lives in one `ctx.credentials` record instead, a
 
 ## Where this configuration lives
 
-Three planes, in the order the loader and the settings document apply:
-
-| Plane | File | What it decides |
-| --- | --- | --- |
-| Bundle composition | this package's `cordis.patch.yml` | The route default: it overrides the harness `agent-default-model` row (`provider: openai-codex`, `model: gpt-5.6-sol`) and inserts our row with the defaults above. |
-| Your profile | `$DSH_HOME/profiles/<name>/cordis.patch.yml`, or `--patch <file>` | Per-deployment overrides. A patch replaces a row's **whole** `config` value, so restate every key. |
-| Settings document | `$DSH_HOME/settings.yaml` (hot-reloaded; what the UI writes) | The saved model selection. `agent-default-model:` here **wins over** the composition default. |
+Settings writes image and search changes to the current profile entry. In DSH 0.3 the 20 MiB base64 budget is split into 20 shares, giving each encoded image up to 0.75 MiB.
 
 ```yaml
 # $DSH_HOME/profiles/web/cordis.patch.yml — override our row without touching the package
@@ -49,17 +61,16 @@ Three planes, in the order the loader and the settings document apply:
     credentialFile: /Users/me/.codex/alt-auth.json
     streamIdleTimeoutMs: 600000
     requestImagePixelBudget: 2560000
-    requestImageMaxBytes: 1073741824
+    requestImageMaxBytes: 1048576
 ```
 
 ```yaml
-# $DSH_HOME/settings.yaml — make Codex the default model (equivalent to picking it in the UI)
-agent-default-model:
-  provider: openai-codex
-  model: gpt-5.6-sol
+# $DSH_HOME/profiles/web/cordis.patch.yml
+- id: agent-default-model
+  config:
+    provider: openai-codex
+    model: gpt-5.6-sol
 ```
-
-The harness's own `llm-pi-ai:` settings section configures its dormant pi-ai adapter for **API-key** routes; this adapter owns the Codex **OAuth** route, so that section does not describe it.
 
 ## Authorization
 
