@@ -1,8 +1,12 @@
 # Releases
 
+## 0.2.0-rc.6 · 2026-12-16
+
+Same runtime as rc5, with the npm lockfile regenerated to include peer dependency resolutions. A clean `npm ci` and the package checks now succeed from a fresh tree.
+
 ## 0.2.0-rc.5 · 2026-12-16
 
-Codex settings now offer a dropdown of ordinary sessions driven by Codex, backed by the session controller list and its model projections; selecting one still loads and checks the actual provider. Removes manual session-ID entry. Also fixes quota classification for the observed `Codex error: The usage limit has been reached` wording and supplies the resolved DSH retry policy shape, so failed-step handling no longer throws `retryableCodes` is undefined. Targets DSH >=0.2.2-rc.1 and <0.3.0 (including 0.3.0-rc.1). Published to npm as a release candidate through the repository tag workflow.
+Codex settings now offer a dropdown of ordinary sessions driven by Codex, backed by the session controller list and its model projections; selecting one still loads and checks the actual provider. Removes manual session-ID entry. Also fixes quota classification for the observed `Codex error: The usage limit has been reached` wording and supplies the resolved DSH retry policy shape, so failed-step handling no longer throws `retryableCodes` is undefined. Targets DSH >=0.2.2-rc.1 and <0.3.0 (including 0.3.0-rc.1). The tag workflow stopped at `npm ci` because the lockfile lacked peer-resolution entries, so this version was not published.
 
 ## 0.2.0-rc.4 · 2026-12-16
 
