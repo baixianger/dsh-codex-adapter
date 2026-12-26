@@ -144,6 +144,7 @@ async function settle() {
 }
 
 /** Load the client bundle with a caller-supplied React double. */
+let renderImportId = 0;
 async function loadClient(React) {
   let plugin;
   globalThis.document = {
@@ -162,13 +163,22 @@ async function loadClient(React) {
     }
   };
   try {
-    await import(`../lib/client.js?render=${Date.now()}`);
+    // Each test installs a new loader. A cached import skips its registration.
+    await import(`../lib/client.js?render=${++renderImportId}`);
+    assert.ok(plugin, "the client must register with this test's loader");
   } finally {
     delete globalThis.window;
     delete globalThis.document;
   }
   return plugin;
 }
+
+test("each client loader runs even when imports share a clock tick", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: 10000 });
+  const first = await loadClient(fakeReact());
+  const second = await loadClient(fakeReact());
+  assert.notEqual(first, second);
+});
 
 test("the imagegen card renders the image the tool returned", async () => {
   const React = fakeReact();
