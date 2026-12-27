@@ -4,9 +4,9 @@
 
 ## Accounts and quota recovery
 
-Use **Add account** in Codex settings and check the identity on the authorization page. The existing login becomes the first account. Signing in again updates a matching identity. **Make primary** moves a row to the front, preserving the order of the other accounts. This is instance-wide. Add only accounts authorized to process the same conversation history; switching sends context to the next account.
+Use **Add account** in Codex settings and check the identity on the authorization page. The existing login becomes the first account. Signing in again updates a matching identity. **Make primary** moves a row to the front, preserving the order of the other accounts. If that account is cooling down, it also checks its official usage immediately and switches only after availability is confirmed. This is instance-wide. Add only accounts authorized to process the same conversation history; switching sends context to the next account.
 
-- Priority (default): use the first available account. When A runs out, use B. At reset, check A in the background and return to it on the next request once confirmed, without interrupting B.
+- Priority (default): use the first available account. When A runs out, use B. While B serves, check a cooled higher-priority account about once a minute so an official early reset is noticed before the recorded deadline. Only a positive confirmation returns the next request to A without interrupting B; an unavailable or unknown result keeps using B.
 - Sticky: stay with the fallback until its quota runs out.
 - Manual: use only the primary. Choose this to avoid spending backup quota.
 

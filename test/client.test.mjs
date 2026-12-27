@@ -526,6 +526,7 @@ test("account roster distinguishes recovering primary from active backup and con
   t.mock.method(globalThis, "fetch", async (_, { body }) => {
     const request = JSON.parse(body);
     if (request.endpoint !== "status") calls.push(request);
+    if (request.endpoint === "account.prefer") return Response.json({ ok: true, value: { updated: true, active: false } });
     return Response.json({ ok: true, value: { authenticated: true, pool } });
   });
   let card;
@@ -548,6 +549,8 @@ test("account roster distinguishes recovering primary from active backup and con
   globalThis.window.confirm = () => true;
   await findByLabel(tree, "remove").props.onClick();
   await findByLabel(tree, "prefer").props.onClick();
+  const pendingPrimary = React.render(card, {});
+  assert.match(JSON.stringify(pendingPrimary.tree), /preferPending/);
   await findByType(tree, "select").props.onChange({ target: { value: "sticky" } });
   await findByLabel(tree, "addAccount").props.onClick();
   assert.deepEqual(calls, [

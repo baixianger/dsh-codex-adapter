@@ -37,7 +37,7 @@ async function setup(t, count = 2) {
 }
 
 test('priority: real prepared adapter fails over, then timer confirms A without a request or settings poll', async t => {
-  const { pool, checks, tick, ids: [a, b] } = await setup(t);
+  const { pool, checks, results, start, tick, ids: [a, b] } = await setup(t);
   const { adapter } = createCodexAdapter({ store: pool.store, env: {} });
   installAccountRouting(adapter, pool);
   const [{ id: model }] = await adapter.listModels(provider);
@@ -52,15 +52,69 @@ test('priority: real prepared adapter fails over, then timer confirms A without 
   };
   const prepared = await adapter.prepareCall(provider, model);
   const send = () => Array.fromAsync(prepared.stream({ provider, model, messages: [] }));
+  results.set(a, { available: false, resetAt: start + 120000 });
   await send();
   assert.equal(await pool.current(), b);
-  await tick(119999);
+  await tick(59999);
   assert.deepEqual(checks, []);
   await tick(1);
   assert.deepEqual(checks, [a]);
+  assert.equal(await pool.current(), b);
+  await tick(59999);
+  assert.deepEqual(checks, [a]);
+  results.set(a, { available: true });
+  await tick(1);
+  assert.deepEqual(checks, [a, a]);
   assert.equal(await pool.current(), a);
   await send();
   assert.deepEqual(calls, ['test-A', 'test-B', 'test-A']);
+});
+
+test('priority: an official early reset returns to primary after bounded background checks without another model request', async t => {
+  const { pool, checks, results, start, tick, ids: [a, b] } = await setup(t);
+  await pool.exhaust(a, start + 4 * 3600000);
+  results.set(a, { available: false, resetAt: start + 4 * 3600000 });
+  assert.equal(await pool.acquire(), b);
+  await tick(59999);
+  assert.deepEqual(checks, []);
+  await tick(1);
+  assert.deepEqual(checks, [a]);
+  assert.equal(await pool.current(), b);
+  assert.equal((await pool.snapshot()).accounts[0].resetAt, start + 4 * 3600000);
+  results.set(a, { available: true });
+  await tick(60000);
+  assert.deepEqual(checks, [a, a]);
+  assert.equal(await pool.current(), a);
+  assert.equal((await pool.snapshot()).accounts[0].resetAt, undefined);
+});
+
+test('sticky stays on the fallback and does not poll the skipped primary early', async t => {
+  const { pool, checks, start, tick, ids: [a, b] } = await setup(t);
+  await pool.setMode('sticky');
+  await pool.exhaust(a, start + 4 * 3600000);
+  assert.equal(await pool.acquire(), b);
+  await tick(60000);
+  assert.deepEqual(checks, []);
+  assert.equal(await pool.current(), b);
+});
+
+test('Make primary checks a cooled account immediately and switches only on positive evidence', async t => {
+  const { pool, checks, results, start, ids: [a, b] } = await setup(t);
+  await pool.exhaust(a, start + 4 * 3600000);
+  assert.equal(await pool.acquire(), b);
+  results.set(a, { available: false, resetAt: start + 4 * 3600000 });
+  assert.equal(await pool.prefer(a), false);
+  assert.deepEqual(checks, [a]);
+  assert.equal(await pool.current(), b);
+  assert.equal((await pool.snapshot()).accounts[0].primary, true);
+  results.set(a, { available: true });
+  assert.equal(await pool.prefer(a), true);
+  assert.deepEqual(checks, [a, a]);
+  assert.equal(await pool.current(), a);
+  assert.equal((await pool.snapshot()).accounts[0].resetAt, undefined);
+  assert.equal(await pool.prefer(b), true);
+  assert.deepEqual(checks, [a, a]);
+  assert.equal(await pool.current(), b);
 });
 
 test('all exhausted: simultaneous requests resume once on earliest recovery; abort removes only one waiter', async t => {

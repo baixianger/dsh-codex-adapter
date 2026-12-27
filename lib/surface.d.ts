@@ -55,7 +55,7 @@ export declare function createSurfaceHandler(options: {
       mode: SwitchingMode;
       accounts: ReadonlyArray<{ id: string; label: string; active: boolean; primary: boolean; resetAt?: number; unavailable?: boolean }>;
     }>;
-    prefer(id: string): Promise<unknown>;
+    prefer(id: string): Promise<boolean>;
     remove(id: string): Promise<unknown>;
     setMode(mode: SwitchingMode): Promise<unknown>;
   };

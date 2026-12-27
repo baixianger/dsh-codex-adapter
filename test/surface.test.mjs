@@ -83,7 +83,7 @@ test("account surface exposes only roster metadata and serializes changes with l
   const auth = { status: async () => ({ authenticated: true }), logout: async () => calls.push("logout") };
   const pool = {
     snapshot: async () => ({ mode: "priority", accounts: [{ ...row, credential }], credential }),
-    prefer: async id => calls.push(`prefer:${id}`), remove: async id => calls.push(`remove:${id}`),
+    prefer: async id => { calls.push(`prefer:${id}`); return false; }, remove: async id => calls.push(`remove:${id}`),
     setMode: async mode => calls.push(mode)
   };
   const handle = createSurfaceHandler({ auth, controller, pool });
@@ -95,7 +95,7 @@ test("account surface exposes only roster metadata and serializes changes with l
   controller.cancel();
   const preferring = handle("account.prefer", { args: { id: "a" } });
   assert.equal((await handle("login.begin")).error.code, "busy");
-  assert.ok((await preferring).ok);
+  assert.deepEqual((await preferring).value, { updated: true, active: false });
   assert.ok((await handle("account.remove", { args: { id: "b" } })).ok);
   for (const mode of ["manual", "sticky", "priority"]) assert.ok((await handle("account.mode", { args: { mode } })).ok);
   assert.equal((await handle("logout")).value.authenticated, true);
