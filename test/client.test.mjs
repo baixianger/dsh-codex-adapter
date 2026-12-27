@@ -15,7 +15,7 @@ test("the settings surfaces register into the settings navigation and the Plugin
       load(entry) {
         plugin = entry.factory((id) => {
           assert.equal(id, "react");
-          return { createElement() {}, useState() {}, useCallback() {}, useEffect() {} };
+          return { createElement(type,props) {return {type,props};}, useState() {}, useCallback() {}, useEffect() {} };
         });
       }
     }
@@ -34,8 +34,9 @@ test("the settings surfaces register into the settings navigation and the Plugin
   const registrations = [];
   const disposed = [];
   const effects = [];
+  let messages;
   plugin.apply({
-    locale: { bind: () => (key) => key, register: () => () => {} },
+    locale: { bind: () => (key) => messages.en[key], register: (_,dict) => {messages=dict;return ()=>{};} },
     effect(callback) {
       const dispose = callback();
       effects.push(dispose);
@@ -53,7 +54,15 @@ test("the settings surfaces register into the settings navigation and the Plugin
   assert.ok(section, "the settings navigation gets its own page");
   assert.equal(section.options.id, "openai-codex");
   assert.equal(section.options.order, 37);
-  assert.equal(typeof section.options.label(), "string");
+  assert.equal(section.options.label(),'Codex Adapter');
+  assert.equal(messages.zh.fastModeTitle, "快速模式");
+  assert.match(messages.zh.fastModeHint, /支持的模型.*不改变推理强度.*可能消耗更多额度/);
+  assert.equal(messages.en.fastModeTitle, "Fast mode");
+  assert.match(messages.en.fastModeHint, /supported models.*without changing reasoning effort.*more quota/);
+  const icon=registrations.find(row=>row.options.name==='settings.section.icon');
+  assert.equal(icon.options.id,section.options.id);
+  const glyph=icon.component({size:18,active:true});
+  assert.equal(glyph.props.width,18);assert.equal(glyph.props.stroke,'currentColor');
   assert.equal(card, undefined, "the Plugins page projects settings.section directly");
   assert.ok(toolview, "the conversation view claims the imagegen key");
   assert.equal(toolview.options.key, "imagegen", "the key is the wire tool name the owner dispatches");
@@ -61,7 +70,7 @@ test("the settings surfaces register into the settings navigation and the Plugin
   assert.equal(typeof toolview.component, "function");
   assert.equal(effects.length, 5, "styles, dictionaries, store, visibility and surfaces are Fiber-owned");
   for (const dispose of effects.reverse()) dispose?.();
-  assert.deepEqual(disposed, ["settings.section", "tool.call.toolview"]);
+  assert.deepEqual(disposed, ["settings.section.icon", "settings.section", "tool.call.toolview"]);
 });
 
 /** A React double that keeps hook state across explicit render passes. */
@@ -238,6 +247,17 @@ test("the imagegen card covers the running and failed states", async () => {
   const rendered = JSON.stringify(failed.tree);
   assert.match(rendered, /HTTP 400/, "the provider's own failure text is shown");
   assert.doesNotMatch(rendered, /"img"/, "no image element is invented for a failure");
+  const row=block=>JSON.stringify(React.render(view.component,{block}).tree);
+  assert.match(row({phase:'preparing'}),/genPreparing/);
+  assert.match(row({phase:'start',argsRaw:'{"referenced_image_paths":["a.png"]}'}),/genEditing/);
+  const receipt={callTime:1000,time:13500,content:[],isError:false};
+  assert.match(row(receipt),/genMissing/);
+  const aborted=row({...receipt,isError:true,error:{code:'ABORTED'}});
+  assert.match(aborted,/genStopped/);assert.match(aborted,/12.5 s/);assert.doesNotMatch(aborted,/genDone|progressbar/);
+  const saved=row({...receipt,content:[{type:'image',attachment:{attachmentId:'id',width:200,height:100}},
+    {type:'text',text:'<image>PNG</image>\n<output_path operation="update">out.png</output_path>'}]});
+  assert.match(saved,/genUpdated: out.png/);assert.doesNotMatch(saved,/genUnsaved/);
+  assert.doesNotMatch(row({...receipt,callTime:null}),/12.5 s/);
 });
 
 test("the sign-in card answers a select prompt with an option id", async () => {
@@ -432,6 +452,43 @@ test("the sign-in flow drives the host route's endpoints", async () => {
   assert.doesNotMatch(source, /login\.state/, "the card no longer needs a second endpoint");
 });
 
+test("the fast switch sends only fastMode and refreshes the saved value and write permission", async t => {
+  const React = fakeReact(), plugin = await loadClient(React);
+  let card;
+  const features = { revision: 4, writable: true, imagegen: { enabled: true }, search: { enabled: false } };
+  const updates = [];
+  t.mock.method(globalThis, "fetch", async (_, init) => {
+    const { endpoint, args } = JSON.parse(init.body);
+    if (endpoint === "preferences.update") {
+      updates.push(args);
+      Object.assign(features, { fastMode: args.value, writable: false, revision: 5 });
+    }
+    return Response.json({ ok: true, value: { authenticated: false, notices: [], features } });
+  });
+  plugin.apply({
+    locale: { bind: () => key => key, register: () => () => {} },
+    effect(callback) { const dispose = callback(); if (typeof dispose === "function") t.after(dispose); },
+    slots: { inject: (_, mount) => (mount(), () => {}), register(options, component) { if (options.name === "settings.section") card = component; } }
+  });
+  const first = React.render(card, {});
+  t.after(() => first.unmount());first.flush();await settle();
+  function getSwitch() {
+    const tree = React.render(card, {}).tree;
+    const label = findByLabel(tree, "fastModeTitle"), hint = findByLabel(tree, "fastModeHint");
+    const find = node => node?.props?.id === label.props.htmlFor ? node : node?.children?.map(find).find(Boolean);
+    const button = find(tree);
+    assert.equal(button.props.role, "switch");
+    assert.equal(button.props["aria-describedby"], hint.props.id);
+    return button.props;
+  }
+  const before = getSwitch();
+  assert.equal(before["aria-checked"], false);assert.ok(!before.disabled);
+  await before.onClick();
+  assert.deepEqual(updates, [{ field: "fastMode", value: true, revision: 4 }]);
+  const after = getSwitch();
+  assert.equal(after["aria-checked"], true);assert.equal(after.disabled, true);
+});
+
 test("the card shows a skeleton before the first snapshot, then the account row", async () => {
   const React = fakeReact();
   const plugin = await loadClient(React);
@@ -541,6 +598,8 @@ test("account roster distinguishes recovering primary from active backup and con
   await settle();
   const { tree } = React.render(card, {});
   assert.match(JSON.stringify(tree), /primary · retryAt:/);
+  assert.ok(findByLabel(tree, "A"));
+  assert.ok(findByLabel(tree, "B"));
   assert.ok(findByLabel(tree, "active"));
   assert.equal(findByType(tree, "select").props.value, "priority");
   globalThis.window = { confirm: () => false };

@@ -66,6 +66,7 @@ Generated images are durable attachments, so the conversation can continue with 
 
 ## Settings
 
+- **Fast mode:** off by default. Requests [Fast](https://learn.chatgpt.com/docs/agent-configuration/speed) for supported Codex chat models across the profile, starting with the next request. Model selection and reasoning effort stay unchanged. Availability and extra usage depend on your plan. Image generation and web search are unaffected.
 - **Account:** browser or device sign-in, manual callback fallback, cancel, CLI import, and sign-out. Login attempts expire after ten minutes.
 - **Usage:** plan, remaining allowances, reset times, and credits when returned by the service. Missing data stays unknown; an unavailable usage request does not sign you out.
 - **Capabilities:** image generation/editing, web search, and search mode. Saved changes apply to subsequent requests.

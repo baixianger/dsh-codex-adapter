@@ -173,6 +173,68 @@ test("the plugin mounts under a real Cordis context and serves status through it
   assert.equal(envelope.value.features.writable, false);
 });
 
+test("Add account uses the pool even when the host owns the single-account OAuth key", async t => {
+  const { Context } = await import("@deepseek-ai/cordis");
+  const { createModels } = await import("@earendil-works/pi-ai");
+  const plugin = await import("../lib/index.js");
+  const ctx = new Context();
+  const proto = Object.getPrototypeOf(createModels());
+  const original = proto.setProvider;
+  let record, route, name, sharedCalls = 0, registrations = 0;
+  const grant = () => ({ type: "oauth", accountId: name, email: `${name}@example.invalid`, access: `test-${name}`, refresh: "fake", expires: Date.now() + 3600000 });
+  // Only stub the remote exchange. pi-ai still chooses and writes its actual store.
+  t.mock.method(proto, "setProvider", function (provider, ...args) {
+    if (provider.id === OPENAI_CODEX_PROVIDER) provider = { ...provider, auth: { ...provider.auth, oauth: { ...provider.auth.oauth,
+      login: async ({ prompt, signal }) => { await prompt({ type: "text", message: "Test browser callback", signal }); return grant(); }
+    } } };
+    return original.call(this, provider, ...args);
+  });
+  ctx.provide("connection", { fetch: { register(r) { route = r; return () => {}; } } });
+  ctx.provide("llm", { registerAdapter() {} });
+  ctx.provide("credentials", {
+    async readRecord() { return record; },
+    async modifyRecord(_, fn) { return record = await fn(record) ?? record; }
+  });
+  ctx.provide("authorization", {
+    describe(key) { return key === "llm-pi-ai/openai-codex" ? { key } : undefined; },
+    registerFlow() { registrations++; },
+    async begin() { sharedCalls++; record = { kind: "grant", payload: grant() }; },
+    cancel() { sharedCalls++; }
+  });
+  const directory = await mkdtemp(join(tmpdir(), "codex-oauth-"));
+  const fiber = ctx.plugin(plugin.default ?? plugin, { credentialFile: join(directory, "auth.json") });
+  t.after(() => fiber.dispose());
+  await fiber.await();
+  async function call(endpoint, args = {}) {
+    const response = await route.fetch(new Request("http://localhost/api/dsh-codex-adapter", { method: "POST", body: JSON.stringify({ endpoint, args }) }));
+    const result = await response.json();
+    assert.equal(result.ok, true);
+    return result.value;
+  }
+  async function settle() {
+    for (let i = 0; i < 100; i++) {
+      await new Promise(resolve => setTimeout(resolve, 5));
+      const state = await call("login.state");
+      if (state.prompt || state.phase !== "running") return;
+    }
+    assert.fail("login did not reach a prompt or finish");
+  }
+  for (name of ["A", "B", "C"]) {
+    await call("login.begin", { method: "oauth" });
+    await settle();
+    assert.equal(sharedCalls, 0);
+    assert.ok((await call("login.state")).prompt);
+    if (name === "C") await call("login.cancel");
+    else await call("login.answer", { value: "test" });
+    await settle();
+    assert.equal((await call("login.state")).phase, name === "C" ? "cancelled" : "authorized");
+  }
+  assert.equal(registrations, 0);
+  assert.equal(sharedCalls, 0);
+  assert.equal(record.payload.email, "A@example.invalid");
+  assert.deepEqual(record.payload._codexAccounts.others.map(row => row.credential.email), ["B@example.invalid"]);
+});
+
 test("cancelled credential writes cannot commit and queued sign-out wins over refresh", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "dsh-codex-abort-"));
   t.after(() => import("node:fs/promises").then(({ rm }) => rm(directory, { recursive: true, force: true })));

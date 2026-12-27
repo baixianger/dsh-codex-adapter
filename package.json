@@ -1,6 +1,6 @@
 {
   "name": "dsh-codex-adapter",
-  "version": "0.2.0-rc.6",
+  "version": "0.2.0-rc.12",
   "description": "ChatGPT-powered coding, image generation and web search for DeepSeek Harness, with account and usage settings.",
   "type": "module",
   "main": "./lib/index.js",

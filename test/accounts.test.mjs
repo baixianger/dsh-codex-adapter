@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createAccounts } from "../lib/accounts.js";
+import { createPool } from "../lib/pool.js";
 import { createSeamStore } from "../lib/credentials.js";
 import { OPENAI_CODEX_PROVIDER as provider } from "../lib/index.js";
 
@@ -10,6 +11,55 @@ function grant(name, workspace = "shared") {
 }
 const a = grant("A");
 const b = grant("B");
+
+test("different emails with matching identity hints stay separate across login, remount and refresh", async () => {
+  const { accounts, store } = fixture();
+  const second = { ...a, email: "second@example.org", refresh: "second" };
+  await accounts.verifySignIn(() => accounts.loginStore.modify(provider, () => second));
+  const restored = createAccounts(store);
+  const [first, other] = await restored.list();
+  assert.notEqual(first.id, other.id);
+  await restored.loginStore.modify(provider, () => ({ ...second, email: "SECOND@example.org", refresh: "new" }));
+  assert.equal((await restored.list()).length, 2);
+  assert.equal((await restored.forAccount(other.id).read(provider)).refresh, "new");
+  await assert.rejects(restored.forAccount(first.id).modify(provider, () => second), /different account/);
+  assert.deepEqual(await restored.forAccount(first.id).read(provider), a);
+  await restored.forAccount(other.id).modify(provider, () => ({ type: "oauth", access: "opaque" }));
+  assert.equal((await restored.list())[1].label, "SECOND@example.org");
+});
+
+test("two independent sign-ins expose both labels and primary status in a single settings read", async t => {
+  const { accounts, store } = fixture(grant("A", "personal-A"));
+  await accounts.verifySignIn(() => accounts.loginStore.modify(provider, () => grant("B", "personal-B")));
+  let reads = 0;
+  const pool = createPool(createAccounts({ read(key) { reads++; return store.read(key); } }), async () => ({}));
+  t.after(() => pool.dispose());
+  const snapshot = await pool.snapshot();
+  assert.equal(reads, 1);
+  assert.deepEqual(snapshot.accounts.map(row => [row.label, row.primary]), [["A@example.org", true], ["B@example.org", false]]);
+});
+
+test("browser authorization reports an external replacement rather than silent success", async () => {
+  const { accounts, store } = fixture();
+  await assert.rejects(accounts.verifySignIn(() => store.modify(provider, () => b)), /account list changed/);
+});
+
+test("readback detects storage stripping the backup account", async () => {
+  let raw = a;
+  const accounts = createAccounts({ read: async () => raw, async modify(_, fn) {
+    const { _codexAccounts, ...onlyFirst } = await fn(raw);
+    raw = onlyFirst;
+  } });
+  await assert.rejects(accounts.loginStore.modify(provider, () => b), /account list changed/);
+});
+
+test("adopting a legacy file never replaces a newer record created during the read", async () => {
+  let record;
+  const seam = createSeamStore(provider, { async read() { record = { kind: "grant", payload: b }; return a; } });
+  seam.useCredentials({ async readRecord() { return record; }, async modifyRecord(_, fn) { return record = await fn(record) ?? record; } });
+  await seam.store.modify(provider, current => { assert.deepEqual(current, b); });
+  assert.deepEqual(await seam.store.read(provider), b);
+});
 
 // Model the late-mounted credential service plus its legacy file fallback.
 function fixture(initial = a) {

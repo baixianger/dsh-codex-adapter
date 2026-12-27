@@ -15,6 +15,8 @@ export interface DshCodexAdapterConfig {
   credentialFile?: string;
   /** Name shown by model-selection surfaces. */
   displayName?: string;
+  /** Request Fast service on supported chat models. Defaults to false. */
+  fastMode?: boolean;
   /** Provider-idle interval before a stream is failed. */
   streamIdleTimeoutMs?: number;
   /** Total-pixel budget for request images. */
@@ -89,6 +91,7 @@ export interface BuiltCodexAdapter {
   profile: Record<string, unknown> & { provider: string; displayName: string; modelErrors: Map<string, string> };
   models: unknown;
   provider: unknown;
+  applySettings(next: Pick<DshCodexAdapterConfig, 'fastMode' | 'displayName' | 'streamIdleTimeoutMs' | 'requestImagePixelBudget' | 'requestImageMaxBytes'>): void;
 }
 
 /**
@@ -100,6 +103,7 @@ export interface BuiltCodexAdapter {
 export declare function createCodexAdapter(options: {
   store: CodexCredentialStore;
   env?: Record<string, string | undefined>;
+  fastMode?: boolean;
   displayName?: string;
   streamIdleTimeoutMs?: number;
   requestImagePixelBudget?: number;

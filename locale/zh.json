@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Codex 适配器",
-    "description": "为 DeepSeek Harness 增加 OpenAI Codex 模型路由、图片生成和网页搜索，并在同一个设置页里提供 ChatGPT 登录、套餐用量和功能开关。",
+    "description": "为 DeepSeek Harness 增加 OpenAI Codex 模型路由、可选的快速模式、图片生成和网页搜索。在同一个设置页管理 ChatGPT 登录、套餐用量和功能开关。",
     "detail": "docs/DETAIL.md"
   }
 }

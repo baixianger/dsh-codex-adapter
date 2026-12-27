@@ -464,3 +464,30 @@ test("feature controls persist narrow patches with revision checks and reject un
   await assert.rejects(() => features.update({ field: "credentialFile", value: "/tmp/x", revision: 3 }), /Unsupported/);
   await assert.rejects(() => features.update({ field: "imagegen.enabled", value: true }), /revision/);
 });
+
+test("fast mode defaults off, persists independently, and requires boolean values and the current revision", async () => {
+  const { createFeatureSettings } = await import("../lib/surface.js");
+  const entry = { ns: "custom", revision: 1, value: { search: { enabled: false }, reasoningEffort: "high" } };
+  const settings = { writable: true, describe: () => [entry], async update(ns, patch, revision) {
+    assert.equal(ns, entry.ns);
+    assert.deepEqual(Object.keys(patch), ["fastMode"]);
+    if (revision !== entry.revision) throw Error("conflict");
+    Object.assign(entry.value, patch);
+    entry.revision++;
+  } };
+  const open = () => createFeatureSettings(() => settings, () => ({}), entry.ns);
+  const update = (value, revision = entry.revision) => open().update({ field: "fastMode", value, revision });
+  assert.equal(open().read().fastMode, false);
+  for (const bad of ["true", 1, null, { enabled: true }]) await assert.rejects(update(bad), /Unsupported/);
+  await assert.rejects(update(true, -1), /revision/);
+  assert.equal((await update(true)).fastMode, true);
+  assert.equal(open().read().fastMode, true);
+  await assert.rejects(update(false, 1), /conflict/);
+  assert.equal((await update(false)).fastMode, false);
+  assert.deepEqual(entry.value, { fastMode: false, search: { enabled: false }, reasoningEffort: "high" });
+  settings.writable = false;
+  await assert.rejects(update(true), /read-only/);
+  const fallback = createFeatureSettings(() => undefined, () => ({ fastMode: true })).read();
+  assert.equal(fallback.fastMode, true);
+  assert.equal(fallback.writable, false);
+});

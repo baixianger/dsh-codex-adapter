@@ -342,3 +342,37 @@ test("registerImagegenTool waits for tools, fs, and attachments", () => {
   assert.equal(registered.length, 1);
   assert.equal(registered[0].name, IMAGEGEN_TOOL_NAME);
 });
+
+test('only committed regular image writes reach native deliverables, once per path and turn', async () => {
+  const events = [];
+  const session = {header:{cwd:'/work'},append:(type,data)=>events.push({type,data})};
+  const boundary = {openTurnStartSeq:7,lastTurn:2};
+  let tool, commit, version='v1', type='file';
+  const ctx = fakeCtx({writeBytes:async()=>({operation:'create',version:'v1',bytes:PNG.length})});
+  Object.assign(ctx.fs,{processPath:t=>'/work/'+t.displayPath,lstat:async()=>({type}),stat:async()=>({version,type})});
+  Object.assign(ctx,{
+    get:key=>key==='agents'?{turnBoundaryOf:()=>boundary}:undefined,
+    on:(name,fn)=>{assert.equal(name,'tools/result');commit=fn;},
+    tools:{register:def=>{tool=def;}},inject:(_,fn)=>fn(ctx)
+  });
+  registerImagegenTool(ctx,{client:stubClient(),settings:()=>({})});
+  const run=async(callId,path='out.png',extra={})=>{
+    const exec={...fakeExec(),agent:{session},callId,...extra};
+    const value=await tool.execute({prompt:'private fixture',output_path:path},exec);
+    assert.equal(tool.output.render({},value).length,2);
+    return exec;
+  };
+  const a=await run('a');assert.deepEqual(events,[]);
+  commit(a,{isError:false});commit(a,{isError:false});commit(await run('b'),{isError:false});
+  assert.deepEqual(events,[{type:'deliverables/presented',data:{turn:2,callId:'a',files:[{path:'/work/out.png'}]}}]);
+  commit(await run('c','failed.png'),{isError:true});
+  const abort=new AbortController();const interrupted=await run('d','interrupted.png',{signal:abort.signal});
+  abort.abort();commit(interrupted,{isError:false});
+  type='symlink';commit(await run('e','link.png'),{isError:false});type='file';
+  version='v2';commit(await run('f','changed.png'),{isError:false});version='v1';
+  commit(await run('g','nested.png',{parent:{}}),{isError:false});
+  const stale=await run('h','late.png');boundary.openTurnStartSeq=80;boundary.lastTurn=3;
+  commit(stale,{isError:false});assert.equal(events.length,1);
+  commit(await run('i'),{isError:false});assert.equal(events[1].data.turn,3);
+  delete ctx.fs.writeBytes;commit(await run('j','unsaved.png'),{isError:false});assert.equal(events.length,2);
+});

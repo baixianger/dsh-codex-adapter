@@ -87,6 +87,6 @@ export declare function translatePrompt(prompt: any): { kind: string; message: s
 
 /** Read and update the plugin's narrow capability settings through the host. */
 export declare function createFeatureSettings(getSettings: () => any, fallback: () => any, entryId?: string): {
-  read(): { writable: boolean; revision?: number; imagegen: { enabled: boolean; model?: string }; search: { enabled: boolean; mode: string } };
-  update(input: { field: "imagegen.enabled" | "search.enabled" | "search.mode"; value: boolean | string; revision: number }): Promise<unknown>;
+  read(): { writable: boolean; revision?: number; fastMode: boolean; imagegen: { enabled: boolean; model?: string }; search: { enabled: boolean; mode: string } };
+  update(input: { revision: number } & ({ field: "fastMode"; value: boolean } | { field: "imagegen.enabled" | "search.enabled" | "search.mode"; value: boolean | string })): Promise<unknown>;
 };

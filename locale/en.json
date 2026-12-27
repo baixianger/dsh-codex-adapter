@@ -1,7 +1,7 @@
 {
   "meta": {
-    "title": "Codex adapter",
-    "description": "Adds the OpenAI Codex model route, image generation, and web search to DeepSeek Harness, with ChatGPT sign-in, plan and usage, and feature switches on one settings page.",
+    "title": "Codex Adapter",
+    "description": "Adds OpenAI Codex models, optional fast mode, image generation, and web search to DeepSeek Harness. Manage ChatGPT sign-in, plan, usage, and features on one settings page.",
     "detail": "docs/DETAIL.md"
   }
 }

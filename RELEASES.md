@@ -1,5 +1,31 @@
 # Releases
 
+## 0.2.0-rc.12 · 2026-12-27 · DSH >=0.2.2-rc.1 <0.3.0 (including 0.3.0-rc.1)
+
+While a backup serves in Priority mode, re-check a cooled higher-priority account about once a minute through the usage endpoint, so an official early reset is noticed before the recorded deadline. Only positive confirmation switches the next request back. **Make primary** now checks a cooled account immediately and reports when quota still blocks the switch. Sticky does not poll the skipped primary, and checks never send a model request.
+
+## 0.2.0-rc.11 · 2026-12-22 · DSH >=0.2.2-rc.1 <0.3.0 (including 0.3.0-rc.1)
+
+Optional Fast mode for supported Codex chat models. Off by default. The profile-wide setting takes effect on subsequent requests without changing the model ID or reasoning effort. Fast can consume more allowance or credits.
+
+Show image preparation, generation/editing, elapsed time and outcome from DSH call events. Successfully saved files use native turn-end deliverables; the original attachment stays available for unsaved images. No synthetic stages, extra model calls, or change to the model-facing image payload. Without the host turn/file services, only the tool card is available.
+
+## 0.2.0-rc.10 · 2026-12-21
+
+Use Codex Adapter as the settings and plugin display name, with a monochrome cloud-terminal mark on the settings navigation rail. No change to the provider id or account data. DSH >=0.2.2-rc.1 and <0.3.0 (including 0.3.0-rc.1).
+
+## 0.2.0-rc.9 · 2026-12-20
+
+Match DSH Models settings chevrons and spacing for switching policy, session and search mode. Native menus remain in use. DSH >=0.2.2-rc.1 and <0.3.0 (including 0.3.0-rc.1).
+
+## 0.2.0-rc.8 · 2026-12-19
+
+Settings → Codex → Add account now uses the adapter's pool-aware OAuth writer directly, even when the host already owns the shared pi-ai authorization key. Cancellation is scoped to the settings attempt. Other host sign-in surfaces are unchanged; use Add account for multiple logins. Previously lost accounts must be added again. Targets DSH >=0.2.2-rc.1 and <0.3.0 (including 0.3.0-rc.1).
+
+## 0.2.0-rc.7 · 2026-12-19
+
+Keep distinct emails separate when Codex identity hints collide. Check the stored roster before and after a login, reject cross-email refreshes and avoid overwriting a concurrent login during legacy credential adoption. These checks do not restore previously lost accounts. Targets DSH >=0.2.2-rc.1 and <0.3.0 (including 0.3.0-rc.1).
+
 ## 0.2.0-rc.6 · 2026-12-16
 
 Same runtime as rc5, with the npm lockfile regenerated to include peer dependency resolutions. A clean `npm ci` and the package checks now succeed from a fresh tree.
